@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FakeTube 2026 - Tatan XXD</title>
+<style>
+body{margin:0;font-family:Arial,sans-serif;background:#0f0f0f;color:white;}
+header{background:#181818;padding:12px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:10;}
+.logo{color:red;font-weight:bold;font-size:20px;}
+button{background:red;color:white;border:none;padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:bold;}
+.secondary{background:#333;}
+.container{padding:15px;}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:15px;}
+.card{cursor:pointer;}
+.thumbnail{width:100%;border-radius:12px;}
+.video-page video{width:100%;border-radius:12px;}
+.comment{background:#1f1f1f;padding:6px;border-radius:6px;margin-top:5px;font-size:14px;}
+.like{cursor:pointer;font-size:22px;transition:0.2s;}
+.like.active{transform:scale(1.4);color:red;}
+.hidden{display:none;}
+input,textarea{width:100%;padding:6px;margin:6px 0;border-radius:6px;border:none;}
+</style>
+</head>
+<body>
+
+<div id="login" class="container">
+<h2>Choisir un compte</h2>
+<button onclick="login('creator')">Tatan XXD (Créateur)</button><br><br>
+<button onclick="login('viewer')">SOUKAX XXD (Spectateur)</button>
+</div>
+
+<div id="app" class="hidden">
+<header>
+<div class="logo">FakeTube</div>
+<div>
+<span id="accountName"></span>
+<button class="secondary" onclick="goHome()">Accueil</button>
+<button class="secondary" onclick="logout()">Déconnexion</button>
+</div>
+</header>
+
+<div class="container">
+<div id="channelBox">
+<h2 id="channelName">Tatan XXD</h2>
+<p id="channelDesc">La chaîne numéro 1 du monde 😎🔥</p>
+<p>∞ abonnés</p>
+<div id="subscribeArea"></div>
+<div id="editChannel" class="hidden">
+<input id="editName" placeholder="Nom chaîne">
+<textarea id="editDesc" placeholder="Description"></textarea>
+<button onclick="saveChannel()">Sauvegarder</button>
+</div>
+</div>
+
+<div id="uploadSection" class="hidden">
+<h3>Ajouter une vidéo</h3>
+<input type="file" id="videoInput" accept="video/*">
+<input type="file" id="thumbInput" accept="image/*">
+<input type="text" id="titleInput" placeholder="Titre">
+<textarea id="descInput" placeholder="Description"></textarea>
+<button onclick="addVideo()">Publier</button>
+</div>
+
+<div id="homePage">
+<h3>Vidéos</h3>
+<div class="grid" id="videoGrid"></div>
+</div>
+
+<div id="videoPage" class="hidden video-page"></div>
+</div>
+
+<script>
+let currentUser = null;
+let db;
+
+// --- IndexedDB Setup ---
+const request = indexedDB.open("FakeTubeDB",1);
+request.onupgradeneeded = function(e){
+  db = e.target.result;
+  const store = db.createObjectStore("videos",{keyPath:"id",autoIncrement:true});
+};
+request.onsuccess = function(e){db=e.target.result; if(currentUser) loadVideos();}
+request.onerror = function(e){console.error("DB error",e)};
+
+// --- Login ---
+function login(type){
+  currentUser = type;
+  document.getElementById("login").classList.add("hidden");
+  document.getElementById("app").classList.remove("hidden");
+  if(type==="creator"){
+    document.getElementById("accountName").innerText="Tatan XXD";
+    document.getElementById("uploadSection").classList.remove("hidden");
+    document.getElementById("editChannel").classList.remove("hidden");
+    document.getElementById("subscribeArea").innerHTML="";
+  }else{
+    document.getElementById("accountName").innerText="SOUKAX XXD";
+    document.getElementById("uploadSection").classList.add("hidden");
+    document.getElementById("editChannel").classList.add("hidden");
+    document.getElementById("subscribeArea").innerHTML='<button onclick="subscribe()">🔴 S’abonner</button>';
+  }
+  loadVideos();
+}
+function logout(){location.reload();}
+function subscribe(){alert("Abonné à Tatan XXD 😎🔥");}
+function saveChannel(){
+  document.getElementById("channelName").innerText=document.getElementById("editName").value||"Tatan XXD";
+  document.getElementById("channelDesc").innerText=document.getElementById("editDesc").value||"La chaîne numéro 1 du monde 😎🔥";
+  alert("Chaîne modifiée !");
+}
+
+// --- Add Video ---
+function addVideo(){
+  const videoFile=document.getElementById("videoInput").files[0];
+  const thumbFile=document.getElementById("thumbInput").files[0];
+  const title=document.getElementById("titleInput").value;
+  const desc=document.getElementById("descInput").value;
+  if(!videoFile || !thumbFile || !title){alert("Ajoute vidéo + miniature + titre"); return;}
+  
+  const readerVideo=new FileReader();
+  const readerThumb=new FileReader();
+  
+  readerVideo.onload=function(e1){
+    readerThumb.onload=function(e2){
+      const tx = db.transaction("videos","readwrite");
+      const store = tx.objectStore("videos");
+      store.add({
+        videoData:e1.target.result,
+        thumbData:e2.target.result,
+        title,
+        desc,
+        views:Math.floor(Math.random()*500)+50,
+        likes:0,
+        commentList:[]
+      });
+      tx.oncomplete=function(){loadVideos();}
+    }
+    readerThumb.readAsDataURL(thumbFile);
+  }
+  readerVideo.readAsDataURL(videoFile);
+}
+
+// --- Load Videos ---
+function loadVideos(){
+  const tx=db.transaction("videos","readonly");
+  const store=tx.objectStore("videos");
+  const req=store.getAll();
+  req.onsuccess=function(){
+    renderHome(req.result);
+  }
+}
+
+// --- Render Home ---
+function renderHome(videos){
+  document.getElementById("videoPage").classList.add("hidden");
+  document.getElementById("homePage").classList.remove("hidden");
+  const grid=document.getElementById("videoGrid");
+  grid.innerHTML="";
+  videos.forEach((v,i)=>{
+    const div=document.createElement("div");
+    div.className="card";
+    div.onclick=function(){openVideo(v.id)}
+    div.innerHTML=`
+      <img src="${v.thumbData}" class="thumbnail">
+      <p><strong>${v.title}</strong></p>
+      <p>${v.views} vues</p>
+    `;
+    grid.appendChild(div);
+  });
+}
+
+// --- Open Video ---
+function openVideo(id){
+  const tx=db.transaction("videos","readonly");
+  const store=tx.objectStore("videos");
+  const req=store.get(id);
+  req.onsuccess=function(e){
+    const v=e.target.result;
+    document.getElementById("homePage").classList.add("hidden");
+    const page=document.getElementById("videoPage");
+    page.classList.remove("hidden");
+    page.innerHTML=`
+      <video src="${v.videoData}" controls autoplay></video>
+      <h3>${v.title}</h3>
+      <p id="views">${v.views} vues</p>
+      <p>${v.desc}</p>
+      <span class="like" onclick="likeVideo(${id})">❤️ ${v.likes}</span>
+      <h4>Commentaires :</h4>
+      <div id="commentContainer"></div>
+      ${currentUser==='viewer'? '<input type="text" id="newComment" placeholder="Écris un commentaire…"><button onclick="addComment('+id+')">Commenter</button>':''}
+    `;
+
+    // --- Détection format vertical/horizontal pour incrément vues ---
+    const videoEl = page.querySelector("video");
+    videoEl.onloadedmetadata = () => {
+      let viewsIncrement = videoEl.videoHeight > videoEl.videoWidth ? 300 : 89;
+      setInterval(()=>{
+        const tx=db.transaction("videos","readwrite");
+        const store=db.transaction("videos","readwrite").objectStore("videos");
+        v.views += viewsIncrement;
+        store.put(v);
+        document.getElementById("views").innerText=v.views+" vues";
+      },1000);
+    }
+
+    renderComments(v);
+  }
+}
+
+// --- Like Video ---
+function likeVideo(id){
+  const tx=db.transaction("videos","readwrite");
+  const store=tx.objectStore("videos");
+  const req=store.get(id);
+  req.onsuccess=function(e){
+    const v=e.target.result;
+    v.likes++;
+    store.put(v);
+    openVideo(id);
+  }
+}
+
+// --- Comment Function ---
+function addComment(videoId){
+  const input=document.getElementById("newComment");
+  const text=input.value.trim();
+  if(!text) return;
+  input.value="";
+  
+  const tx=db.transaction("videos","readwrite");
+  const store=tx.objectStore("videos");
+  const req=store.get(videoId);
+  req.onsuccess=function(e){
+    const v=e.target.result;
+    if(!v.commentList) v.commentList=[];
+    v.commentList.push({author:"SOUKAX XXD", text});
+    store.put(v);
+    renderComments(v);
+  }
+}
+
+function renderComments(v){
+  const container=document.getElementById("commentContainer");
+  container.innerHTML="";
+  if(v.commentList){
+    v.commentList.forEach(c=>{
+      const div=document.createElement("div");
+      div.className="comment";
+      div.textContent=c.author+": "+c.text;
+      container.appendChild(div);
+    });
+  }
+}
+
+function goHome(){loadVideos();}
+</script>
+</body>
+</html>
